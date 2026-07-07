@@ -1,0 +1,18 @@
+{
+  "name": "log-generator",
+  "version": "1.0.0",
+  "description": "",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "mock-server": "node src/mockServer.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "axios": "^1.18.1",
+    "commander": "^15.0.0",
+    "dotenv": "^17.4.2"
+  }
+}
