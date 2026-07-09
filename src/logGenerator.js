@@ -1,3 +1,5 @@
+const { randomUUID } = require('crypto');
+
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE'];
 
 const PATHS = [
@@ -70,6 +72,7 @@ function generateLogEntry(ip, serviceName) {
   const status = randomItem(STATUSES);
 
   return {
+    eventId: randomUUID(),
     timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     ip,
     serviceName,

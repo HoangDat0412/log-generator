@@ -1,8 +1,16 @@
 const config = require('./config');
 const LogClient = require('./client');
 
+function formatTarget(config) {
+  if (config.protocol === 'rabbitmq') {
+    return `${config.rabbitmqUrl}/${config.rabbitmqQueue}`;
+  }
+
+  return config.targetUrl;
+}
+
 function main() {
-  const { totalTps, numClients, durationSec, protocol, targetUrl, tcpHost, tcpPort, format } = config;
+  const { totalTps, numClients, durationSec, protocol, format } = config;
 
   if (totalTps <= 0 || numClients <= 0) {
     console.error('TOTAL_TPS và NUM_CLIENTS phải > 0');
@@ -17,7 +25,7 @@ function main() {
 
   console.log('=== Log Generator ===');
   console.log(`Protocol      : ${protocol}`);
-  console.log(`Target        : ${protocol === 'tcp' ? `${tcpHost}:${tcpPort}` : targetUrl}`);
+  console.log(`Target        : ${formatTarget(config)}`);
   console.log(`Format        : ${format}`);
   console.log(`Total TPS     : ${totalTps}`);
   console.log(`Num clients   : ${numClients} (~${tpsPerClient.toFixed(2)} TPS/client)`);

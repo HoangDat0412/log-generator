@@ -1,5 +1,5 @@
-const net = require('net');
 const axios = require('axios');
+const amqp = require('amqplib');
 
 /**
  * Sender qua HTTP: mỗi log là 1 POST request.
@@ -31,56 +31,77 @@ class HttpSender {
 }
 
 /**
- * Sender qua TCP: giữ 1 socket mở, mỗi log là 1 dòng text kết thúc bằng \n.
- * Phù hợp khi Log Processing Service là 1 TCP server (giống syslog).
+ * Sender qua RabbitMQ: mỗi log là 1 message trong queue.
+ * Service nhận log sẽ consume queue này và lưu ra file.
  */
-class TcpSender {
-  constructor({ tcpHost, tcpPort }) {
-    this.tcpHost = tcpHost;
-    this.tcpPort = tcpPort;
-    this.socket = null;
-    this.connected = false;
+class RabbitMqSender {
+  constructor({ rabbitmqUrl, rabbitmqQueue, format }) {
+    this.rabbitmqUrl = rabbitmqUrl;
+    this.rabbitmqQueue = rabbitmqQueue;
+    this.format = format;
+    this.connection = null;
+    this.channel = null;
+    this.connectPromise = null;
   }
 
-  connect() {
-    return new Promise((resolve, reject) => {
-      this.socket = net.createConnection(
-        { host: this.tcpHost, port: this.tcpPort },
-        () => {
-          this.connected = true;
-          resolve();
-        }
-      );
-      this.socket.on('error', (err) => {
-        this.connected = false;
-        reject(err);
-      });
-      this.socket.on('close', () => {
-        this.connected = false;
-      });
-    });
+  async connect() {
+    if (this.channel) return;
+
+    if (this.connectPromise) {
+      await this.connectPromise;
+      return;
+    }
+
+    this.connectPromise = this._connect();
+    try {
+      await this.connectPromise;
+    } finally {
+      this.connectPromise = null;
+    }
+  }
+
+  async _connect() {
+    this.connection = await amqp.connect(this.rabbitmqUrl);
+    this.channel = await this.connection.createChannel();
+    await this.channel.assertQueue(this.rabbitmqQueue, { durable: true });
   }
 
   async send(entry, textLine) {
-    if (!this.connected) {
-      await this.connect();
+    await this.connect();
+
+    const payload = this.format === 'json' ? JSON.stringify(entry) : textLine;
+    const contentType = this.format === 'json' ? 'application/json' : 'text/plain';
+    const sent = this.channel.sendToQueue(
+      this.rabbitmqQueue,
+      Buffer.from(payload),
+      {
+        contentType,
+        persistent: true,
+        timestamp: Math.floor(Date.now() / 1000),
+      }
+    );
+
+    if (!sent) {
+      await new Promise((resolve) => this.channel.once('drain', resolve));
     }
-    return new Promise((resolve, reject) => {
-      this.socket.write(textLine + '\n', (err) => {
-        if (err) reject(err);
-        else resolve();
-      });
-    });
   }
 
   async close() {
-    if (this.socket) this.socket.end();
+    if (this.channel) {
+      await this.channel.close();
+      this.channel = null;
+    }
+
+    if (this.connection) {
+      await this.connection.close();
+      this.connection = null;
+    }
   }
 }
 
 function createSender(config) {
-  if (config.protocol === 'tcp') {
-    return new TcpSender(config);
+  if (config.protocol === 'rabbitmq') {
+    return new RabbitMqSender(config);
   }
   return new HttpSender(config);
 }
